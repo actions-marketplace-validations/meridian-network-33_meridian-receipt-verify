@@ -1,0 +1,39 @@
+name: self-test
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 6 * * *"
+permissions:
+  contents: read
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          receipt: examples/receipt.json
+  tampered-must-fail:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tamper with the checked-in receipt copy
+        run: |
+          python3 - <<'PY'
+          import json
+          data = json.load(open("examples/receipt.json"))
+          # Break internal consistency without touching chain state.
+          data["program"]["bytecode_sha256"] = "0" * 64
+          json.dump(data, open("/tmp/tampered.json", "w"))
+          PY
+      - id: verify
+        continue-on-error: true
+        uses: ./
+        with:
+          receipt: /tmp/tampered.json
+      - name: Tampered receipt must not pass
+        run: |
+          echo "verdict=${{ steps.verify.outputs.verdict }} outcome=${{ steps.verify.outcome }}"
+          test "${{ steps.verify.outcome }}" = "failure"
+          test "${{ steps.verify.outputs.verdict }}" != "fresh"
